@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibm-verify/agent-identity-cli/internal/client/platform"
 	"github.com/ibm-verify/agent-identity-cli/internal/input"
@@ -40,6 +41,8 @@ func TestTagsMatch(t *testing.T) {
 		}
 	}
 	for _, typ := range []reflect.Type{
+		reflect.TypeFor[platform.ServerConnectionTestResult](),
+		reflect.TypeFor[platform.ServerConnectionCheckResult](),
 		reflect.TypeFor[platform.ServerConnection](),
 		reflect.TypeFor[platform.ServerConnectionWriteRequest](),
 		reflect.TypeFor[platform.ServerConnectionSummary](),
@@ -96,11 +99,42 @@ func TestTemplateDecodesInBothFormats(t *testing.T) {
 	if !strings.Contains(string(b), "# ") {
 		t.Error("the yaml template should explain each property")
 	}
+	if !strings.Contains(string(b), "consent_provider") || !strings.Contains(string(b), "assess_consent") || !strings.Contains(string(b), "store_consents") {
+		t.Error("the yaml template should show a consent_provider connection")
+	}
+}
+
+func TestConsentProviderParses(t *testing.T) {
+	r := Resource()
+	p := parse(t, r, `
+name: consent
+type: consent_provider
+http:
+  base_url: https://consent.example.com
+  operations:
+    assess_consent: {method: POST, path: /v1/assess}
+    store_consents: {method: POST, path: /v1/consents}
+`)
+	conn, calls := mock(t, func(call) (int, http.Header, string) {
+		return http.StatusCreated, nil, `{"name":"consent","type":"consent_provider","http":{"base_url":"https://consent.example.com"},"created_at":"2026-11-23T06:25:39Z","updated_at":"2026-11-23T06:25:39Z"}`
+	})
+	obj, err := r.Create(t.Context(), conn, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := obj.Value.(*platform.ServerConnection).Type; got != platform.ConsentProvider {
+		t.Errorf("type: %q", got)
+	}
+	body := (*calls)[0].Body
+	ops, _ := body["http"].(map[string]any)["operations"].(map[string]any)
+	if body["type"] != "consent_provider" || ops["assess_consent"] == nil || ops["store_consents"] == nil {
+		t.Errorf("request body: %v", body)
+	}
 }
 
 func TestResourceOffersConfiguredVerbs(t *testing.T) {
 	r := Resource()
-	if r.Get == nil || r.List == nil || r.Find == nil || r.Create == nil || r.Replace == nil || r.Delete == nil {
+	if r.Get == nil || r.List == nil || r.Find == nil || r.Create == nil || r.Replace == nil || r.Delete == nil || r.Test == nil {
 		t.Errorf("serverconnections missing expected verbs: %+v", r)
 	}
 	if r.Patch != nil {
@@ -615,5 +649,233 @@ func TestErrorWithoutBody(t *testing.T) {
 	_, err := r.Get(t.Context(), conn, "my-conn")
 	if err == nil || !strings.Contains(err.Error(), "server returned status code 400") {
 		t.Errorf("expected generic error with status code: %v", err)
+	}
+}
+
+// Every secret property is hidden in output and, when it still holds the mask,
+// dropped from what is sent back.
+func TestAllSecretsMaskedAndStripped(t *testing.T) {
+	r := Resource()
+	const doc = `
+name: my-conn
+type: http
+http:
+  base_url: https://api.example.com
+  authentication:
+    type: oauth
+    client_secret: real-1
+    password: real-2
+    api_key: real-3
+    token_tls:
+      client_key: real-4
+  tls:
+    client_key: real-5
+`
+	const ldapDoc = `
+name: my-ldap
+type: ldap
+ldap:
+  host: ldap.example.com
+  port: 636
+  bind_dn: cn=svc,dc=example,dc=com
+  bind_password: real-6
+  tls:
+    client_key: real-7
+`
+	for _, text := range []string{doc, ldapDoc} {
+		v, err := input.Decode[platform.ServerConnection](&input.Data{Bytes: []byte(text)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(secrets(v)); n == 0 {
+			t.Fatal("no secrets found")
+		}
+
+		// Mask hides every secret that is set, and nothing else.
+		conn, _ := mock(t, func(call) (int, http.Header, string) {
+			b, _ := json.Marshal(v)
+			return http.StatusOK, nil, string(b)
+		})
+		obj, err := r.Get(t.Context(), conn, v.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := json.Marshal(obj.Value)
+		if strings.Contains(string(out), "real-") {
+			t.Errorf("a secret is shown: %s", out)
+		}
+		if got := strings.Count(string(out), resource.Mask); got != len(setSecrets(v)) {
+			t.Errorf("masked %d values, want %d: %s", got, len(setSecrets(v)), out)
+		}
+		if v.Ldap != nil && !strings.Contains(string(out), "cn=svc,dc=example,dc=com") {
+			t.Errorf("bind_dn is not a secret and must stay readable: %s", out)
+		}
+
+		// Sending the masked output back drops every masked secret.
+		var again platform.ServerConnection
+		if err := json.Unmarshal(out, &again); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(again)
+		p := parse(t, r, string(b))
+		sent, calls := mock(t, func(call) (int, http.Header, string) {
+			return http.StatusOK, nil, `{"result":"pass","checks":[]}`
+		})
+		if _, _, err := r.Test(t.Context(), sent, p); err != nil {
+			t.Fatal(err)
+		}
+		if body, _ := json.Marshal((*calls)[0].Body); strings.Contains(string(body), resource.Mask) {
+			t.Errorf("a masked secret was sent back: %s", body)
+		}
+	}
+}
+
+// setSecrets returns the secret properties of v that have a value.
+func setSecrets(v *platform.ServerConnection) []**string {
+	var set []**string
+	for _, p := range secrets(v) {
+		if *p != nil {
+			set = append(set, p)
+		}
+	}
+	return set
+}
+
+const passResult = `{"result":"pass","checks":[
+	{"name":"dns","status":"pass"},
+	{"name":"transport","status":"pass"},
+	{"name":"tls_handshake","status":"pass"},
+	{"name":"auth","status":"pass"}]}`
+
+const failResult = `{"result":"fail","checks":[
+	{"name":"dns","status":"pass"},
+	{"name":"transport","status":"fail","code":"connect_refused","message":"connection refused by host"},
+	{"name":"tls_handshake","status":"skipped"},
+	{"name":"auth","status":"skipped"}]}`
+
+func TestTest(t *testing.T) {
+	r := Resource()
+	p := parse(t, r, "name: my-conn\ntype: http\nhttp:\n  base_url: https://api.example.com\n")
+
+	// A pass is reported as a pass, and the definition is sent to /test.
+	conn, calls := mock(t, func(call) (int, http.Header, string) { return http.StatusOK, nil, passResult })
+	out, passed, err := r.Test(t.Context(), conn, p)
+	if err != nil || !passed {
+		t.Fatalf("pass: passed=%v err=%v", passed, err)
+	}
+	if res := out.(*platform.ServerConnectionTestResult); res.Result != platform.ServerConnectionTestResultResultPass || len(res.Checks) != 4 {
+		t.Errorf("result: %+v", res)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("expected one call, got %d", len(*calls))
+	}
+	c := (*calls)[0]
+	if c.Method != http.MethodPost || c.Path != "/v1.0/server_connections/test" || c.Auth != "Bearer tok" {
+		t.Errorf("request: %+v", c)
+	}
+	if c.Body["name"] != "my-conn" || c.Body["type"] != "http" {
+		t.Errorf("body: %v", c.Body)
+	}
+
+	// The server answers 200 for a failed test: that is not an error here.
+	conn, _ = mock(t, func(call) (int, http.Header, string) { return http.StatusOK, nil, failResult })
+	out, passed, err = r.Test(t.Context(), conn, p)
+	if err != nil || passed {
+		t.Fatalf("fail: passed=%v err=%v", passed, err)
+	}
+	checks := out.(*platform.ServerConnectionTestResult).Checks
+	if checks[1].Code == nil || *checks[1].Code != "connect_refused" || checks[2].Status != "skipped" {
+		t.Errorf("checks: %+v", checks)
+	}
+}
+
+func TestTestErrors(t *testing.T) {
+	r := Resource()
+	p := parse(t, r, "name: my-conn\ntype: http\n")
+	cases := []struct {
+		status int
+		code   string
+		check  func(error) bool
+	}{
+		{http.StatusUnauthorized, "invalid_token", func(err error) bool { return errors.Is(err, resource.ErrUnauthorized) }},
+		{http.StatusBadRequest, "invalid_payload", func(err error) bool { return err != nil && strings.Contains(err.Error(), "invalid_payload") }},
+		{http.StatusUnsupportedMediaType, "unsupported_media_type", func(err error) bool { return err != nil && strings.Contains(err.Error(), "unsupported_media_type") }},
+		{http.StatusTooManyRequests, "too_many_tests", func(err error) bool { return err != nil && strings.Contains(err.Error(), "too_many_tests") }},
+		{http.StatusInternalServerError, "server_error", func(err error) bool { return err != nil && strings.Contains(err.Error(), "server_error") }},
+	}
+	for _, c := range cases {
+		conn, _ := mock(t, func(call) (int, http.Header, string) {
+			return c.status, nil, `{"error":"` + c.code + `","error_description":"x"}`
+		})
+		if _, passed, err := r.Test(t.Context(), conn, p); passed || !c.check(err) {
+			t.Errorf("status %d: passed=%v err=%v", c.status, passed, err)
+		}
+	}
+}
+
+func TestTestTimeout(t *testing.T) {
+	secs := func(n int) *int { return &n }
+	for _, c := range []struct {
+		name string
+		v    platform.ServerConnection
+		want time.Duration
+	}{
+		{"default", platform.ServerConnection{}, 40 * time.Second},
+		{"http", platform.ServerConnection{Http: &platform.HTTPConnectionConfig{TimeoutSeconds: secs(60)}}, 70 * time.Second},
+		{"ldap", platform.ServerConnection{Ldap: &platform.LDAPConnectionConfig{TimeoutSeconds: secs(5)}}, 15 * time.Second},
+	} {
+		if got := testTimeout(&c.v); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The shared client times out after 30 seconds, which is shorter than a test
+// may take, so the call uses a longer limit and leaves the shared client alone.
+func TestTestOutlastsSharedClientTimeout(t *testing.T) {
+	r := Resource()
+	// The server records nothing, so a handler still running after its client
+	// gave up cannot race with the next request.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, passResult)
+	}))
+	t.Cleanup(srv.Close)
+	hc := srv.Client()
+	hc.Timeout = 100 * time.Millisecond
+	conn := resource.Conn{Server: srv.URL, Token: "tok", HTTP: hc}
+
+	if _, err := r.Get(t.Context(), conn, "my-conn"); err == nil {
+		t.Fatal("the shared client should have timed out")
+	}
+	_, passed, err := r.Test(t.Context(), conn, parse(t, r, "name: my-conn\ntype: http\n"))
+	if err != nil || !passed {
+		t.Fatalf("test should outlast the shared timeout: passed=%v err=%v", passed, err)
+	}
+	if conn.HTTP.Timeout != 100*time.Millisecond {
+		t.Errorf("the shared client was changed: %v", conn.HTTP.Timeout)
+	}
+}
+
+func TestTestNeedsAToken(t *testing.T) {
+	r := Resource()
+	conn, calls := mock(t, func(call) (int, http.Header, string) { return http.StatusOK, nil, passResult })
+	conn.Token = ""
+	if _, _, err := r.Test(t.Context(), conn, parse(t, r, "name: x\ntype: http\n")); !errors.Is(err, resource.ErrUnauthorized) || len(*calls) != 0 {
+		t.Errorf("err=%v calls=%d", err, len(*calls))
+	}
+}
+
+// A 200 that is not a test result, such as an empty object, is an error that
+// shows the body. It is not a failed test.
+func TestTestRejectsAnEmptyResult(t *testing.T) {
+	r := Resource()
+	for _, body := range []string{`{}`, `{"result":"","checks":[]}`, `{"result":"maybe","checks":[]}`} {
+		conn, _ := mock(t, func(call) (int, http.Header, string) { return http.StatusOK, nil, body })
+		out, passed, err := r.Test(t.Context(), conn, parse(t, r, "name: x\ntype: http\n"))
+		if err == nil || passed || out != nil || !strings.Contains(err.Error(), body) {
+			t.Errorf("body %s: out=%v passed=%v err=%v", body, out, passed, err)
+		}
 	}
 }

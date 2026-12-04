@@ -3,6 +3,9 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +24,7 @@ import (
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/foo"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/keystores"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/oauthproviders"
+	"github.com/ibm-verify/agent-identity-cli/internal/resource/registryconfig"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/rules"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/serverconnections"
 )
@@ -30,7 +34,7 @@ func init() {
 		return []*resource.Resource{
 			foo.Resource(), agents.Resource(), clients.Resource(), serverconnections.Resource(),
 			oauthproviders.Resource(), keystores.Resource(), authdetailtypes.Resource(),
-			customtokentypes.Resource(), rules.Resource(),
+			customtokentypes.Resource(), rules.Resource(), registryconfig.Resource(),
 		}
 	}
 }
@@ -508,5 +512,275 @@ func TestServerConnectionShortAlias(t *testing.T) {
 	}
 	if short, _, err := run(t, "create", "sc", "--template"); err != nil || short != full {
 		t.Errorf("create sc --template differs from create server-connections --template: %v", err)
+	}
+}
+
+// testServer answers every request with status and body, and records the
+// requests it gets.
+func testServer(t *testing.T, status int, body string) *[]string {
+	t.Helper()
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(b))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	isolate(t)
+	t.Setenv("IBM_AGENTID_SERVER", srv.URL)
+	t.Setenv("IBM_AGENTID_TOKEN", "the-token")
+	return &got
+}
+
+const testDefinition = "name: my-conn\ntype: http\nhttp:\n  base_url: https://api.example.com\n  authentication:\n    type: basic\n    username: u\n    password: hush\n"
+
+// test is offered for server connections only, and its --template needs no
+// server or sign-in.
+func TestTestVerbIsOfferedOnlyForServerConnections(t *testing.T) {
+	isolate(t)
+	out, _, err := run(t, "test", "--help")
+	if err != nil || !strings.Contains(out, "server-connections") {
+		t.Errorf("test --help: %q %v", out, err)
+	}
+	for _, other := range []string{"agents", "clients", "foos", "keystores", "rules"} {
+		if strings.Contains(out, other) {
+			t.Errorf("test must not be offered for %s: %q", other, out)
+		}
+	}
+	for _, name := range []string{"server-connections", "sc"} {
+		if _, _, err := run(t, "test", name, "--template"); err != nil {
+			t.Errorf("test %s --template: %v", name, err)
+		}
+	}
+	full, _, _ := run(t, "test", "server-connections", "--template")
+	if want, _, _ := run(t, "create", "server-connections", "--template"); full != want {
+		t.Error("test --template should print the same skeleton as create")
+	}
+}
+
+func TestTestPassPrintsChecks(t *testing.T) {
+	got := testServer(t, 200, `{"result":"pass","checks":[{"name":"dns","status":"pass"},{"name":"auth","status":"pass"}]}`)
+
+	out, errOut, err := withData(t, testDefinition, "test", "sc", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Result string `json:"result"`
+		Checks []struct{ Name, Status string }
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil || res.Result != "pass" || len(res.Checks) != 2 {
+		t.Errorf("stdout should be the result only: %q %v", out, err)
+	}
+	if !strings.Contains(errOut, "real login attempt") {
+		t.Errorf("the warning belongs on stderr: %q", errOut)
+	}
+	if strings.Contains(out, "real login attempt") {
+		t.Errorf("the warning must not be on stdout: %q", out)
+	}
+	if len(*got) != 1 || !strings.HasPrefix((*got)[0], "POST /v1.0/server_connections/test ") || !strings.Contains((*got)[0], `"password":"hush"`) {
+		t.Errorf("request: %v", *got)
+	}
+}
+
+// A test that ran and failed is printed, and the command exits with an error.
+func TestTestFailExitsWithError(t *testing.T) {
+	testServer(t, 200, `{"result":"fail","checks":[{"name":"dns","status":"fail","code":"dns_failure","message":"no such host"}]}`)
+
+	out, _, err := withData(t, testDefinition, "test", "server-connections")
+	if !errors.Is(err, resource.ErrTestFailed) {
+		t.Errorf("err: %v", err)
+	}
+	if !strings.Contains(out, "dns_failure") || !strings.Contains(out, "result: fail") {
+		t.Errorf("the checks should still be printed: %q", out)
+	}
+}
+
+func TestTestServerErrors(t *testing.T) {
+	testServer(t, 429, `{"error":"too_many_tests","error_description":"retry later"}`)
+	out, _, err := withData(t, testDefinition, "test", "sc")
+	if err == nil || errors.Is(err, resource.ErrTestFailed) || !strings.Contains(err.Error(), "too_many_tests") || out != "" {
+		t.Errorf("429: out=%q err=%v", out, err)
+	}
+}
+
+// Bad input fails before any request is sent.
+func TestTestBadInputSendsNothing(t *testing.T) {
+	got := testServer(t, 200, `{"result":"pass","checks":[]}`)
+
+	if _, _, err := run(t, "test", "sc"); !errors.Is(err, input.ErrInvalidInput) {
+		t.Errorf("no data: %v", err)
+	}
+	if _, _, err := withData(t, "[1, 2]", "test", "sc"); err == nil {
+		t.Error("an array is not a definition")
+	}
+	if _, _, err := withData(t, testDefinition, "test", "sc", "-o", "table"); !errors.Is(err, input.ErrInvalidInput) {
+		t.Errorf("-o table: %v", err)
+	}
+	if len(*got) != 0 {
+		t.Errorf("no request may be sent: %v", *got)
+	}
+}
+
+const registryConfigBody = `{"ownerValidation":{"enforcement":"strict","serverConnection":"corp-ldap","searchType":"user_by_value"}}`
+
+const registryConfigData = "ownerValidation:\n  serverConnection: corp-ldap\n  searchType: user_by_value\n"
+
+// registry-config is a singleton: get, replace and delete need no ID or --name.
+func TestRegistryConfigNeedsNoTarget(t *testing.T) {
+	got := testServer(t, 200, registryConfigBody)
+
+	out, _, err := run(t, "get", "registry-config", "-o", "json")
+	if err != nil || !strings.Contains(out, `"serverConnection": "corp-ldap"`) {
+		t.Fatalf("get: %q %v", out, err)
+	}
+	if _, errOut, err := withData(t, registryConfigData, "replace", "registry-config"); err != nil || !strings.Contains(errOut, "Replaced registry-config.") {
+		t.Errorf("replace: %q %v", errOut, err)
+	}
+	for i, want := range []string{"GET /v1.0/config/registry ", "PUT /v1.0/config/registry "} {
+		if i >= len(*got) || !strings.HasPrefix((*got)[i], want) {
+			t.Errorf("request %d: %v, want prefix %q", i, *got, want)
+		}
+	}
+}
+
+func TestRegistryConfigCreateAndDelete(t *testing.T) {
+	got := testServer(t, 201, registryConfigBody)
+
+	out, errOut, err := withData(t, registryConfigData, "create", "registry-config")
+	if err != nil || !strings.Contains(out, "corp-ldap") || strings.Contains(out, "Created") ||
+		!strings.Contains(errOut, "Created registry-config.") {
+		t.Errorf("create: out=%q err=%q %v", out, errOut, err)
+	}
+
+	testServer(t, 204, "")
+	out, errOut, err = run(t, "delete", "registry-config", "--yes")
+	if err != nil || out != "" || !strings.Contains(errOut, "Deleted registry-config.") {
+		t.Errorf("delete: out=%q err=%q %v", out, errOut, err)
+	}
+	if len(*got) != 1 || !strings.HasPrefix((*got)[0], "POST /v1.0/config/registry ") {
+		t.Errorf("request: %v", *got)
+	}
+}
+
+func TestRegistryConfigDeleteAsks(t *testing.T) {
+	got := testServer(t, 204, "")
+
+	_, errOut, err := runWithInput(t, "n\n", "delete", "registry-config")
+	if !errors.Is(err, resource.ErrNotConfirmed) || !strings.Contains(errOut, "Delete the registry-config? [y/N]") {
+		t.Errorf("no: %q %v", errOut, err)
+	}
+	if len(*got) != 0 {
+		t.Errorf("nothing may be sent when not confirmed: %v", *got)
+	}
+	if _, errOut, err := runWithInput(t, "y\n", "delete", "registry-config"); err != nil || !strings.Contains(errOut, "Deleted registry-config.") {
+		t.Errorf("yes: %q %v", errOut, err)
+	}
+}
+
+// There is only one, so an ID or --name is refused before anything is sent.
+func TestRegistryConfigRefusesATarget(t *testing.T) {
+	got := testServer(t, 200, registryConfigBody)
+
+	for _, args := range [][]string{
+		{"get", "registry-config", "some-id"},
+		{"delete", "registry-config", "some-id", "--yes"},
+	} {
+		if _, _, err := run(t, args...); !errors.Is(err, input.ErrInvalidInput) {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if _, _, err := withData(t, registryConfigData, "replace", "registry-config", "some-id"); !errors.Is(err, input.ErrInvalidInput) {
+		t.Errorf("replace with an ID: %v", err)
+	}
+	for _, verb := range []string{"get", "replace", "delete"} {
+		if _, _, err := run(t, verb, "registry-config", "--name", "x"); err == nil {
+			t.Errorf("%s --name must be refused", verb)
+		}
+	}
+	for _, flag := range []string{"--limit", "--page", "--search", "--sort"} {
+		if _, _, err := run(t, "get", "registry-config", flag, "1"); err == nil {
+			t.Errorf("get %s must be refused: a singleton has nothing to list", flag)
+		}
+	}
+	if len(*got) != 0 {
+		t.Errorf("no request may be sent: %v", *got)
+	}
+}
+
+// get never lists, so it prints the object, not a table, even with -o table refused.
+func TestRegistryConfigGetIsNeverAList(t *testing.T) {
+	testServer(t, 200, registryConfigBody)
+
+	out, _, err := run(t, "get", "registry-config")
+	if err != nil || !strings.HasPrefix(out, "ownerValidation:") {
+		t.Errorf("default is yaml: %q %v", out, err)
+	}
+	if _, _, err := run(t, "get", "registry-config", "-o", "table"); !errors.Is(err, input.ErrInvalidInput) {
+		t.Errorf("-o table: %v", err)
+	}
+}
+
+func TestRegistryConfigNotSet(t *testing.T) {
+	testServer(t, 404, `{"error":"not_found","error_description":"registry configuration has not been set"}`)
+
+	if _, _, err := run(t, "get", "registry-config"); !errors.Is(err, resource.ErrNotFound) || !strings.Contains(err.Error(), "has not been set") {
+		t.Errorf("get: %v", err)
+	}
+	if _, _, err := run(t, "delete", "registry-config", "--yes"); !errors.Is(err, resource.ErrNotFound) {
+		t.Errorf("delete: %v", err)
+	}
+}
+
+func TestRegistryConfigServerRefusalIsShownAsReceived(t *testing.T) {
+	testServer(t, 409, `{"error":"already_exists","error_description":"registry configuration already exists; use PUT to replace it"}`)
+
+	_, _, err := withData(t, registryConfigData, "create", "registry-config")
+	if err == nil || !strings.Contains(err.Error(), "use PUT to replace it") {
+		t.Errorf("create: %v", err)
+	}
+}
+
+// Only the verbs the API has are offered, under the name and its aliases.
+func TestRegistryConfigVerbsAndAliases(t *testing.T) {
+	isolate(t)
+	for _, verb := range []string{"get", "create", "replace", "delete"} {
+		for _, name := range []string{"registry-config", "registry_config", "registry"} {
+			if out, _, err := run(t, verb, name, "--help"); err != nil || !strings.Contains(out, "registry-config") {
+				t.Errorf("%s %s --help: %q %v", verb, name, out, err)
+			}
+		}
+	}
+	for _, verb := range []string{"patch", "test"} {
+		if out, _, err := run(t, verb, "--help"); err != nil || strings.Contains(out, "registry-config") {
+			t.Errorf("%s must not offer registry-config: %q %v", verb, out, err)
+		}
+	}
+	out, _, _ := run(t, "get", "registry-config", "--help")
+	if strings.Contains(out, "<id>") || strings.Contains(out, "--name") || strings.Contains(out, "--limit") {
+		t.Errorf("a singleton shows no ID, --name or list flags: %q", out)
+	}
+	for _, verb := range []string{"create", "replace"} {
+		yaml, _, err := run(t, verb, "registry-config", "--template")
+		if err != nil || !strings.Contains(yaml, "ownerValidation:") {
+			t.Errorf("%s --template: %q %v", verb, yaml, err)
+		}
+	}
+}
+
+// Bad data fails before any request is sent.
+func TestRegistryConfigBadDataSendsNothing(t *testing.T) {
+	got := testServer(t, 201, registryConfigBody)
+
+	if _, _, err := run(t, "create", "registry-config"); !errors.Is(err, input.ErrInvalidInput) {
+		t.Errorf("no data: %v", err)
+	}
+	if _, _, err := withData(t, "- a\n", "create", "registry-config"); err == nil {
+		t.Error("a list is not a registry config")
+	}
+	if len(*got) != 0 {
+		t.Errorf("no request may be sent: %v", *got)
 	}
 }

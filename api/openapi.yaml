@@ -22,8 +22,8 @@ tags:
   description: OAuth 2.0 / OIDC clients, providers, authorization details, and custom
     tokens.
 - name: Platform
-  description: 'Platform services: Server Connections, Key Stores, and JavaScript
-    Rules.'
+  description: 'Platform services: Server Connections, Key Stores, JavaScript Rules,
+    and the Registry Configuration.'
 paths:
   /v1.0/Agents:
     post:
@@ -2259,6 +2259,78 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1.0/server_connections/test:
+    post:
+      summary: Test a server connection definition.
+      operationId: testServerConnection
+      description: |
+        Tests a server connection definition against its live target without storing
+        anything. The body is the same as for create. The name is validated but is
+        not looked up, so the definition may or may not exist already.
+
+        Four checks run in order: `dns`, `transport` (TCP connect to host and port),
+        `tls_handshake` (https and LDAP with use_ssl only, using the connection's own
+        TLS settings) and `auth`. When a check fails, the remaining checks are
+        skipped.
+
+        **`auth` is a real login attempt.** Credentials are resolved and sent to the
+        target. HTTP connections are probed with one GET request to the first
+        operation (by name) that is a GET without `{variable}` placeholders, or to
+        `base_url` when there is none; OAuth connections also request a token from
+        `token_url`. LDAP connections bind as the service account and read the root
+        DSE. Redirects are not followed and proxies are ignored. Repeated calls with
+        wrong credentials can lock the account on the target.
+
+        Transform scripts and rules are neither validated nor run.
+
+        The call takes up to `timeout_seconds` of the definition (default 30). It
+        returns 200 whether the test passes or fails; read `result`.
+      tags:
+      - Platform
+      requestBody:
+        required: true
+        description: Server connection definition to test.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerConnectionWriteRequest'
+      responses:
+        '200':
+          description: The test ran. See result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerConnectionTestResult'
+        '400':
+          description: Invalid request body. Nothing was contacted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Insufficient permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Content-Type must be application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many connection tests are running. Retry later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1.0/server_connections/{name}:
     get:
       summary: Get a server connection.
@@ -2372,6 +2444,172 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Server connection not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1.0/config/registry:
+    get:
+      summary: Get the registry configuration.
+      operationId: getRegistryConfig
+      description: Returns the registry configuration of the tenant. Returns 404 if
+        it was never set.
+      tags:
+      - Platform
+      responses:
+        '200':
+          description: Registry configuration returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryConfig'
+        '403':
+          description: Insufficient permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The registry configuration has not been set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Create the registry configuration.
+      operationId: createRegistryConfig
+      description: Stores the registry configuration. Fails with 409 if one already
+        exists; use PUT to replace it. The referenced server connection and search
+        must exist.
+      tags:
+      - Platform
+      requestBody:
+        required: true
+        description: Registry configuration.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistryConfig'
+      responses:
+        '201':
+          description: Registry configuration created.
+          headers:
+            Location:
+              description: URI of the registry configuration.
+              schema:
+                type: string
+                example: /v1.0/config/registry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryConfig'
+        '400':
+          description: Invalid request body, or the server connection or search
+            it names is not usable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Insufficient permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: A registry configuration already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Content-Type must be application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Create or replace the registry configuration.
+      operationId: replaceRegistryConfig
+      description: Fully replaces the registry configuration, or creates it if none
+        is stored. A section left out of the body is removed.
+      tags:
+      - Platform
+      requestBody:
+        required: true
+        description: Replacement registry configuration.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistryConfig'
+      responses:
+        '200':
+          description: Registry configuration stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryConfig'
+        '400':
+          description: Invalid request body, or the server connection or search
+            it names is not usable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Insufficient permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Content-Type must be application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Delete the registry configuration.
+      operationId: deleteRegistryConfig
+      description: Deletes the registry configuration. Agent owners are then no longer
+        validated.
+      tags:
+      - Platform
+      responses:
+        '204':
+          description: Registry configuration deleted.
+        '403':
+          description: Insufficient permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The registry configuration has not been set.
           content:
             application/json:
               schema:
@@ -3877,6 +4115,46 @@ components:
       description: Single custom token type returned by a GET-by-id request.
       allOf:
       - $ref: '#/components/schemas/CustomTokenType'
+    RegistryOwnerValidation:
+      type: object
+      description: Selects the user registry used to validate agent owners. It refers
+        to a server connection by name and to one of that connection's named searches.
+        It holds no secrets.
+      required:
+      - serverConnection
+      - searchType
+      properties:
+        enforcement:
+          type: string
+          description: 'What happens to an owner that cannot be validated. `strict`
+            rejects it; `warn` accepts it and logs it. Defaults to `strict`.'
+          enum:
+          - strict
+          - warn
+          default: strict
+          example: strict
+        serverConnection:
+          type: string
+          description: Name of the server connection that holds the user registry.
+            The connection must exist and be of type `http` or `ldap`.
+          minLength: 1
+          maxLength: 128
+          example: corp-ldap
+        searchType:
+          type: string
+          description: Name of the search, defined on the server connection, that
+            looks up an owner. Its filter (or, for http, its path or query filter)
+            must contain the `{value}` placeholder.
+          minLength: 1
+          maxLength: 128
+          example: user_by_value
+    RegistryConfig:
+      type: object
+      description: The registry configuration document. There is one per tenant.
+        Each top-level property is an independent section.
+      properties:
+        ownerValidation:
+          $ref: '#/components/schemas/RegistryOwnerValidation'
     Error:
       type: object
       required:
@@ -4561,10 +4839,13 @@ components:
           type: string
     ServerConnectionType:
       type: string
-      description: Server connection type.
+      description: Server connection type. A consent_provider connection carries its
+        configuration in the http object and must define exactly the operations assess_consent
+        and store_consents.
       enum:
       - http
       - ldap
+      - consent_provider
     AuthenticationType:
       type: string
       description: Authentication type used by the outbound HTTP connection.
@@ -4613,9 +4894,9 @@ components:
         password:
           type: string
           description: Basic-auth password (literal).
-        api_key_ref:
+        api_key:
           type: string
-          description: Reference to the API key.
+          description: API key, or a `SecretResolver` reference to it. Stored encrypted.
         api_key_header:
           type: string
           description: HTTP header used to send the API key.
@@ -4625,15 +4906,18 @@ components:
         verify_server_certificate:
           type: boolean
           default: true
-        ca_cert_ref:
+        ca_cert:
           type: string
-          description: Optional keystore reference for a custom CA certificate.
-        client_cert_ref:
+          description: Optional custom CA certificate PEM, or a keystore reference
+            to it.
+        client_cert:
           type: string
-          description: Optional keystore reference for an mTLS client certificate.
-        client_key_ref:
+          description: Optional mTLS client certificate PEM, or a keystore reference
+            to it.
+        client_key:
           type: string
-          description: Optional keystore reference for an mTLS client key.
+          description: Optional mTLS client key PEM, or a keystore reference to it.
+            Stored encrypted.
     ServerConnectionRetry:
       type: object
       properties:
@@ -4768,7 +5052,7 @@ components:
           example: valid = resource.active === true;
     HTTPConnectionConfig:
       type: object
-      description: Configuration for type=http connections.
+      description: Configuration for type=http and type=consent_provider connections.
       required:
       - base_url
       properties:
@@ -4848,12 +5132,14 @@ components:
         use_ssl:
           type: boolean
           default: false
-        bind_dn_ref:
+        bind_dn:
           type: string
-          description: Reference to the service-account bind DN secret.
-        bind_password_ref:
+          description: Service-account bind DN, or a `SecretResolver` reference to
+            it.
+        bind_password:
           type: string
-          description: Reference to the service-account bind password secret.
+          description: Service-account bind password, or a `SecretResolver` reference
+            to it. Stored encrypted.
         timeout_seconds:
           type: integer
           minimum: 1
@@ -4876,7 +5162,8 @@ components:
     ServerConnectionWriteRequest:
       type: object
       description: 'Request body for POST and PUT. Exactly one of http or ldap must
-        be supplied and it must match type.
+        be supplied and it must match type. type=http and type=consent_provider use
+        the http object.
 
         '
       required:
@@ -4950,3 +5237,66 @@ components:
           type: integer
         page:
           type: integer
+    ServerConnectionCheckResult:
+      type: object
+      description: Outcome of one check of a server connection test.
+      required:
+      - name
+      - status
+      properties:
+        name:
+          type: string
+          enum:
+          - dns
+          - transport
+          - tls_handshake
+          - auth
+          description: The check.
+        status:
+          type: string
+          enum:
+          - pass
+          - fail
+          - skipped
+          description: 'pass: the check succeeded. fail: the check failed. skipped:
+            the check did not run, because an earlier check failed or because it does
+            not apply to this connection.'
+        code:
+          type: string
+          description: Failure code. Present only when status is fail.
+          enum:
+          - dns_failure
+          - target_blocked
+          - connect_refused
+          - connect_timeout
+          - connect_failed
+          - tls_invalid_material
+          - tls_untrusted_ca
+          - tls_hostname_mismatch
+          - tls_handshake_failed
+          - secret_unresolved
+          - auth_rejected
+          - auth_endpoint_unreachable
+          - auth_failed
+        message:
+          type: string
+          description: What was checked or why it failed. Names configuration fields,
+            never secret values.
+    ServerConnectionTestResult:
+      type: object
+      description: Result of testing a server connection definition.
+      required:
+      - result
+      - checks
+      properties:
+        result:
+          type: string
+          enum:
+          - pass
+          - fail
+          description: pass when no check failed. Skipped checks do not fail the test.
+        checks:
+          type: array
+          description: All four checks, in the order they run.
+          items:
+            $ref: '#/components/schemas/ServerConnectionCheckResult'

@@ -33,17 +33,23 @@ func newDelete(opts *options) *cobra.Command {
 
 func newDeleteResource(opts *options, r *resource.Resource) *cobra.Command {
 	var f deleteFlags
+	use := r.Name + " (<id> | --name <name>)"
+	example := fmt.Sprintf("  ibm-agentid delete %[1]s <id>\n  ibm-agentid delete %[1]s --name <name> --yes", r.Name)
+	if r.Singleton {
+		use = r.Name
+		example = fmt.Sprintf("  ibm-agentid delete %[1]s\n  ibm-agentid delete %[1]s --yes", r.Name)
+	}
 	cmd := &cobra.Command{
-		Use:     r.Name + " (<id> | --name <name>)",
+		Use:     use,
 		Aliases: r.Aliases,
 		Short:   i18n.T("delete.resource_short", map[string]any{"Resource": r.Name}),
-		Example: fmt.Sprintf("  ibm-agentid delete %[1]s <id>\n  ibm-agentid delete %[1]s --name <name> --yes", r.Name),
+		Example: example,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDelete(cmd, opts, r, &f, args)
 		},
 	}
-	f.addFlag(cmd)
+	f.addFlag(cmd, r)
 	cmd.Flags().BoolVarP(&f.yes, "yes", "y", false, i18n.T("delete.yes_flag", nil))
 	return cmd
 }
@@ -66,6 +72,9 @@ func runDelete(cmd *cobra.Command, opts *options, r *resource.Resource, f *delet
 		shown = f.name
 	}
 	prompt := i18n.T("delete.confirm", map[string]any{"Singular": r.Singular, "Target": shown})
+	if r.Singleton {
+		prompt = i18n.T("delete.confirm_singleton", map[string]any{"Singular": r.Singular})
+	}
 	if !f.yes && !confirm(cmd, prompt) {
 		return i18n.Wrap(resource.ErrNotConfirmed, "delete.aborted", nil)
 	}
@@ -74,6 +83,10 @@ func runDelete(cmd *cobra.Command, opts *options, r *resource.Resource, f *delet
 	if err := r.Delete(cmd.Context(), c.Conn, id); err != nil {
 		return c.explain(cmd, err)
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), i18n.T("delete.done", map[string]any{"Singular": r.Singular, "ID": id}))
+	done := i18n.T("delete.done", map[string]any{"Singular": r.Singular, "ID": id})
+	if r.Singleton {
+		done = i18n.T("delete.done_singleton", map[string]any{"Singular": r.Singular})
+	}
+	fmt.Fprintln(cmd.ErrOrStderr(), done)
 	return nil
 }

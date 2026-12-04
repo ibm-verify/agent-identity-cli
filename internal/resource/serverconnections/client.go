@@ -2,9 +2,11 @@ package serverconnections
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path"
+	"time"
 
 	"github.com/ibm-verify/agent-identity-cli/internal/client/platform"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource"
@@ -161,6 +163,52 @@ func replace(ctx context.Context, c resource.Conn, name string, v *platform.Serv
 		return resp.JSON200, nil
 	}
 	return get(ctx, c, name)
+}
+
+const (
+	// defaultTestSeconds is the server's default test timeout.
+	defaultTestSeconds = 30
+	// testTimeoutMargin gives the server time to report the result.
+	testTimeoutMargin = 10 * time.Second
+)
+
+// testTimeout returns the definition's timeout, or the server default, plus a margin.
+func testTimeout(v *platform.ServerConnection) time.Duration {
+	secs := defaultTestSeconds
+	switch {
+	case v.Http != nil && v.Http.TimeoutSeconds != nil:
+		secs = *v.Http.TimeoutSeconds
+	case v.Ldap != nil && v.Ldap.TimeoutSeconds != nil:
+		secs = *v.Ldap.TimeoutSeconds
+	}
+	return time.Duration(secs)*time.Second + testTimeoutMargin
+}
+
+// test runs the definition against its live target without storing it and reports whether it passed.
+func test(ctx context.Context, c resource.Conn, v *platform.ServerConnection) (any, bool, error) {
+	if c.HTTP != nil {
+		hc := *c.HTTP
+		hc.Timeout = max(hc.Timeout, testTimeout(v))
+		c.HTTP = &hc
+	}
+	client, err := authorize(ctx, c)
+	if err != nil {
+		return nil, false, err
+	}
+	resp, err := client.TestServerConnectionWithResponse(ctx, toWriteRequest(v))
+	if err != nil {
+		return nil, false, err
+	}
+	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
+		return nil, false, parseError(resp.StatusCode(), resp.Body, resource.FirstError(resp.JSON400, resp.JSON403, resp.JSON415, resp.JSON429, resp.JSON500), v.Name)
+	}
+	switch resp.JSON200.Result {
+	case platform.ServerConnectionTestResultResultPass:
+		return resp.JSON200, true, nil
+	case platform.ServerConnectionTestResultResultFail:
+		return resp.JSON200, false, nil
+	}
+	return nil, false, fmt.Errorf("the server did not return a test result: %s", string(resp.Body))
 }
 
 // remove deletes a server connection by name.

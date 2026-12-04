@@ -131,3 +131,44 @@ func TestParseError(t *testing.T) {
 		}
 	}
 }
+
+// A singleton has no ID, name or list, so the definition needs none of them,
+// and the resource offers neither list nor find.
+func TestSingletonNeedsNoIDNameOrList(t *testing.T) {
+	d := &Def[thing]{
+		Name: "things", Singular: "thing", Singleton: true,
+		Template: "name: x\n",
+		Get:      func(context.Context, Conn, string) (*thing, error) { return &thing{Name: ptr("only")}, nil },
+		Replace: func(_ context.Context, _ Conn, id string, v *thing) (*thing, error) {
+			if id != "" {
+				t.Errorf("a singleton is addressed with no id, got %q", id)
+			}
+			return v, nil
+		},
+	}
+	r := d.Resource()
+	if !r.Singleton || r.List != nil || r.Find != nil {
+		t.Errorf("a singleton has no list or find: %+v", r)
+	}
+
+	obj, err := r.Get(t.Context(), Conn{}, "")
+	if err != nil || obj.ID != "" || obj.Name != "" {
+		t.Errorf("get: %+v %v", obj, err)
+	}
+
+	// An "id" in the data is no clash: there is nothing for it to name.
+	p, err := r.Parse(&input.Data{Bytes: []byte("id: other\nname: n\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Replace(t.Context(), Conn{}, "", p); err != nil {
+		t.Errorf("replace: %v", err)
+	}
+}
+
+func TestNotSetIsNotFound(t *testing.T) {
+	err := NotSet("thing")
+	if !errors.Is(err, ErrNotFound) || err.Error() != "the thing has not been set" {
+		t.Errorf("err: %v", err)
+	}
+}

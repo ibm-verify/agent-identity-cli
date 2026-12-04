@@ -18,13 +18,14 @@ import (
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/customtokentypes"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/keystores"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/oauthproviders"
+	"github.com/ibm-verify/agent-identity-cli/internal/resource/registryconfig"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/rules"
 	"github.com/ibm-verify/agent-identity-cli/internal/resource/serverconnections"
 )
 
 // resourceList is the list of active resources offered by the CLI.
 var resourceList = func() []*resource.Resource {
-	return []*resource.Resource{agents.Resource(), clients.Resource(), serverconnections.Resource(), oauthproviders.Resource(), keystores.Resource(), authdetailtypes.Resource(), customtokentypes.Resource(), rules.Resource()}
+	return []*resource.Resource{agents.Resource(), clients.Resource(), serverconnections.Resource(), oauthproviders.Resource(), keystores.Resource(), authdetailtypes.Resource(), customtokentypes.Resource(), rules.Resource(), registryconfig.Resource()}
 }
 
 // resources is every resource the verbs offer, in the order shown in help.
@@ -39,13 +40,24 @@ type target struct {
 	name string
 }
 
-func (t *target) addFlag(cmd *cobra.Command) {
+// addFlag adds --name, except for a singleton, which has nothing to name.
+func (t *target) addFlag(cmd *cobra.Command, r *resource.Resource) {
+	if r.Singleton {
+		return
+	}
 	cmd.Flags().StringVar(&t.name, "name", "", i18n.T("resource.name_flag", nil))
 }
 
 // parse takes the ID from args and checks that no more than one way of naming
-// the object is used. With required, naming none is an error too.
+// the object is used. With required, naming none is an error too. A singleton
+// takes no ID, and naming none is fine.
 func (t *target) parse(r *resource.Resource, args []string, required bool) error {
+	if r.Singleton {
+		if len(args) > 0 {
+			return i18n.Wrap(input.ErrInvalidInput, "resource.target_singleton", map[string]any{"Singular": r.Singular})
+		}
+		return nil
+	}
 	if len(args) == 1 {
 		t.id = args[0]
 	}

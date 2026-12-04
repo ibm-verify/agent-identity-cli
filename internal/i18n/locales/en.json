@@ -223,6 +223,10 @@
     "description": "Confirmation on stderr after create. Singular is the resource name and ID is the new object's ID.",
     "other": "Created {{.Singular}} {{.ID}}."
   },
+  "create.done_singleton": {
+    "description": "Confirmation on stderr after create, for a resource of which the server holds only one object, so there is no ID. Singular is the resource name.",
+    "other": "Created {{.Singular}}."
+  },
   "create.long": {
     "description": "Long help text of the create command. Flag names are literal and must not be translated.",
     "other": "Create an object. The data is read with -d from a file or from stdin (-), as YAML or JSON. Use --template to print a skeleton.\n\nThe server assigns the ID. If the data has read-only properties, such as the output of get, they are ignored.\n\nThe new object is printed. A secret that the server returns only once is shown in that output and cannot be read again."
@@ -251,9 +255,17 @@
     "description": "Prompt on stderr before delete. Singular is the resource name and Target is the ID or the name that was given. Ends with a space.",
     "other": "Delete the {{.Singular}} \"{{.Target}}\"? [y/N] "
   },
+  "delete.confirm_singleton": {
+    "description": "Prompt on stderr before delete, for a resource of which the server holds only one object, so there is no ID or name. Singular is the resource name. Ends with a space.",
+    "other": "Delete the {{.Singular}}? [y/N] "
+  },
   "delete.done": {
     "description": "Confirmation on stderr after delete. Singular is the resource name and ID is the object's ID.",
     "other": "Deleted {{.Singular}} {{.ID}}."
+  },
+  "delete.done_singleton": {
+    "description": "Confirmation on stderr after delete, for a resource of which the server holds only one object, so there is no ID. Singular is the resource name.",
+    "other": "Deleted {{.Singular}}."
   },
   "delete.long": {
     "description": "Long help text of the delete command.",
@@ -383,6 +395,10 @@
     "description": "Confirmation on stderr after patch. Singular is the resource name and ID is the object's ID.",
     "other": "Patched {{.Singular}} {{.ID}}."
   },
+  "patch.done_singleton": {
+    "description": "Confirmation on stderr after patch, for a resource of which the server holds only one object, so there is no ID. Singular is the resource name.",
+    "other": "Patched {{.Singular}}."
+  },
   "patch.long": {
     "description": "Long help text of the patch command. Flag names are literal and must not be translated.",
     "other": "Change some properties of an object. The data is read with -d from a file or from stdin (-), and holds only the properties to change, laid out as in the object itself. Give the object's ID, or use --name.\n\nA property that the data leaves out is not touched. How the server treats a null, a list or a nested object is defined by its API, and the CLI sends the data as it is; the help of each resource says more. To replace the whole object, use replace.\n\nRead-only properties are ignored. The updated object is printed."
@@ -394,6 +410,10 @@
   "replace.done": {
     "description": "Confirmation on stderr after replace. Singular is the resource name and ID is the object's ID.",
     "other": "Replaced {{.Singular}} {{.ID}}."
+  },
+  "replace.done_singleton": {
+    "description": "Confirmation on stderr after replace, for a resource of which the server holds only one object, so there is no ID. Singular is the resource name.",
+    "other": "Replaced {{.Singular}}."
   },
   "replace.long": {
     "description": "Long help text of the replace command. Flag names are literal and must not be translated.",
@@ -408,7 +428,7 @@
     "other": "more than one {{.Singular}} is named \"{{.Name}}\" ({{.IDs}}); use the ID instead"
   },
   "resource.data_required": {
-    "description": "Error when create, replace or patch has no -d and no --template. Verb is the command name.",
+    "description": "Error when create, replace, patch or test has no -d and no --template. Verb is the command name.",
     "other": "{{.Verb}} needs the data: use -d <file> (or -d - for stdin), or --template to print a skeleton"
   },
   "resource.env_missing": {
@@ -447,6 +467,10 @@
     "description": "Error when the target of a command does not exist. Singular is the resource name, such as foo, and Target is the ID or name that was given.",
     "other": "no {{.Singular}} \"{{.Target}}\" was found"
   },
+  "resource.not_set": {
+    "description": "Error when a resource of which the server holds only one object has not been set yet (HTTP 404). Singular is the resource name.",
+    "other": "the {{.Singular}} has not been set"
+  },
   "resource.patch_empty": {
     "description": "Error when the data of a patch has no properties that can be changed, after the read-only ones are dropped.",
     "other": "the data has nothing to change: a patch needs at least one property that can be set"
@@ -458,6 +482,10 @@
   "resource.target_both": {
     "description": "Error when both an ID and --name are given.",
     "other": "give an ID or --name, not both"
+  },
+  "resource.target_singleton": {
+    "description": "Error when an ID is given to a command for a resource of which the server holds only one object. Singular is the resource name.",
+    "other": "there is only one {{.Singular}}, so give no ID"
   },
   "resource.target_required": {
     "description": "Error when a command that needs a target has neither an ID nor --name. Singular is the resource name.",
@@ -498,5 +526,25 @@
   "source.unreadable": {
     "description": "Error when a file reference names a file that does not exist or cannot be read. Path is the absolute path, Error is the underlying system error.",
     "other": "could not use the file {{.Path}}: {{.Error}}"
+  },
+  "test.failed": {
+    "description": "Error after a test whose result is fail. The details are in the checks printed to stdout.",
+    "other": "the test failed: see the checks in the output"
+  },
+  "test.long": {
+    "description": "Long help text of the test command.",
+    "other": "Test an object against its live target, without storing it. The data is the same as for create.\n\nThe auth check is a real login attempt: the credentials are sent to the target, and repeated calls with wrong credentials can lock the account there. The call takes up to the timeout_seconds of the definition.\n\nThe checks are printed to stdout. The command exits with an error when the test fails."
+  },
+  "test.resource_short": {
+    "description": "Short help text of test for one resource. Resource is the plural resource name.",
+    "other": "Test a definition of the {{.Resource}}"
+  },
+  "test.short": {
+    "description": "Short help text of the test command.",
+    "other": "Test an object against its live target"
+  },
+  "test.warning": {
+    "description": "Warning on stderr before a test runs.",
+    "other": "Note: the auth check is a real login attempt and can lock the account on the target."
   }
 }

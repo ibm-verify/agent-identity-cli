@@ -33,11 +33,17 @@ func newGet(opts *options) *cobra.Command {
 
 func newGetResource(opts *options, r *resource.Resource) *cobra.Command {
 	var f getFlags
+	use := r.Name + " [<id> | --name <name>]"
+	example := fmt.Sprintf("  ibm-agentid get %[1]s\n  ibm-agentid get %[1]s <id>\n  ibm-agentid get %[1]s --name <name> -o json", r.Name)
+	if r.Singleton {
+		use = r.Name
+		example = fmt.Sprintf("  ibm-agentid get %[1]s\n  ibm-agentid get %[1]s -o json", r.Name)
+	}
 	cmd := &cobra.Command{
-		Use:     r.Name + " [<id> | --name <name>]",
+		Use:     use,
 		Aliases: r.Aliases,
 		Short:   i18n.T("get.resource_short", map[string]any{"Resource": r.Name}),
-		Example: fmt.Sprintf("  ibm-agentid get %[1]s\n  ibm-agentid get %[1]s <id>\n  ibm-agentid get %[1]s --name <name> -o json", r.Name),
+		Example: example,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runGet(cmd, opts, r, &f, args)
@@ -45,7 +51,7 @@ func newGetResource(opts *options, r *resource.Resource) *cobra.Command {
 	}
 
 	fl := cmd.Flags()
-	f.addFlag(cmd)
+	f.addFlag(cmd, r)
 	fl.StringVarP(&f.output, "output", "o", "", i18n.T("get.output_flag", nil))
 	// A list flag is offered only when the API has it.
 	if r.ListFlags.Search {
@@ -68,7 +74,8 @@ func runGet(cmd *cobra.Command, opts *options, r *resource.Resource, f *getFlags
 		return err
 	}
 
-	single := f.given()
+	// A singleton has one object and nothing to list.
+	single := f.given() || r.Singleton
 	if single {
 		for _, name := range []string{"search", "sort", "limit", "page"} {
 			if fl := cmd.Flags().Lookup(name); fl != nil && fl.Changed {

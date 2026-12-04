@@ -97,6 +97,10 @@ func newWriteResource(opts *options, v writeVerb, r *resource.Resource) *cobra.C
 		use = r.Name + " (<id> | --name <name>) (-d <file|-> | --template)"
 		args = cobra.MaximumNArgs(1)
 		example = fmt.Sprintf("  ibm-agentid %[1]s %[2]s <id> -d %[2]s.yaml\n  ibm-agentid %[1]s %[2]s --name <name> -d -", v.name, r.Name)
+		if r.Singleton {
+			use = r.Name + " (-d <file|-> | --template)"
+			example = fmt.Sprintf("  ibm-agentid %[1]s %[2]s --template > %[2]s.yaml\n  ibm-agentid %[1]s %[2]s -d %[2]s.yaml", v.name, r.Name)
+		}
 	}
 
 	cmd := &cobra.Command{
@@ -111,7 +115,7 @@ func newWriteResource(opts *options, v writeVerb, r *resource.Resource) *cobra.C
 	}
 	f.add(cmd)
 	if v.target {
-		t.addFlag(cmd)
+		t.addFlag(cmd, r)
 	}
 	return cmd
 }
@@ -172,14 +176,23 @@ func runWrite(cmd *cobra.Command, opts *options, v writeVerb, r *resource.Resour
 		return err
 	}
 
+	// A singleton has no ID to report.
 	done := map[string]any{"Singular": r.Singular, "ID": obj.ID}
-	switch v.name {
-	case "create":
-		fmt.Fprintln(cmd.ErrOrStderr(), i18n.T("create.done", done))
-	case "replace":
-		fmt.Fprintln(cmd.ErrOrStderr(), i18n.T("replace.done", done))
-	case "patch":
-		fmt.Fprintln(cmd.ErrOrStderr(), i18n.T("patch.done", done))
+	var msg string
+	switch {
+	case v.name == "create" && r.Singleton:
+		msg = i18n.T("create.done_singleton", done)
+	case v.name == "create":
+		msg = i18n.T("create.done", done)
+	case v.name == "replace" && r.Singleton:
+		msg = i18n.T("replace.done_singleton", done)
+	case v.name == "replace":
+		msg = i18n.T("replace.done", done)
+	case v.name == "patch" && r.Singleton:
+		msg = i18n.T("patch.done_singleton", done)
+	case v.name == "patch":
+		msg = i18n.T("patch.done", done)
 	}
+	fmt.Fprintln(cmd.ErrOrStderr(), msg)
 	return nil
 }

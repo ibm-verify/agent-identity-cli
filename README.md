@@ -81,6 +81,7 @@ ibm-agentid [--context <name>] <verb> <resource> [<id> | --name <name>] [flags]
 | `replace` | Replace an object with data. See [`docs/replace.md`](docs/replace.md). |
 | `patch` | Change some properties of an object. See [`docs/patch.md`](docs/patch.md). |
 | `delete` | Delete an object. See [`docs/delete.md`](docs/delete.md). |
+| `test` | Test a definition against its live target without storing it. See [`docs/test.md`](docs/test.md). |
 
 Run `ibm-agentid <command> --help` for the flags and examples of a command.
 
@@ -92,7 +93,7 @@ Run `ibm-agentid <command> --help` for the flags and examples of a command.
 |---|---|
 | `agents` | get, create, replace, patch, delete |
 | `clients` | get, create, replace, delete |
-| `server-connections` (`sc`) | get, create, replace, delete |
+| `server-connections` (`sc`) | get, create, replace, delete, test |
 | `oauth-providers` | get, replace |
 | `keystores` | get, create, replace, delete |
 | `auth-detail-types` | get, create, replace, delete |
