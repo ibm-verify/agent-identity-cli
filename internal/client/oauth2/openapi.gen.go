@@ -2227,6 +2227,9 @@ type Client struct {
 	// ClientName Name of the Client to be presented to the End-User.
 	ClientName *string `json:"client_name,omitempty" yaml:"client_name,omitempty"`
 
+	// ClientSecret Client secret. Write-only.
+	ClientSecret *string `json:"client_secret,omitempty" yaml:"client_secret,omitempty"`
+
 	// ClientSecretExpiresAt Unix timestamp (seconds) at which the client secret expires. 0 means never.
 	ClientSecretExpiresAt *int64 `json:"client_secret_expires_at,omitempty" yaml:"client_secret_expires_at,omitempty"`
 

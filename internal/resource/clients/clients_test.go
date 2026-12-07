@@ -394,6 +394,72 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+// client_secret is write-only: it must reach the server on create and
+// replace, and never be printed.
+func TestClientSecretIsSent(t *testing.T) {
+	r := Resource()
+	conn, calls := mock(t, func(c call) (int, http.Header, string) {
+		if c.Method == http.MethodPost {
+			return http.StatusCreated, http.Header{"Location": []string{"https://server/v1.0/oauth_clients/c-1"}}, ""
+		}
+		return http.StatusOK, nil, clientJSON
+	})
+
+	for _, text := range []string{
+		"client_id: c-1\nclient_secret: s3cret\ntoken_endpoint_auth_method: client_secret_post\n",
+		`{"client_id":"c-1","client_secret":"s3cret","token_endpoint_auth_method":"client_secret_post"}`,
+	} {
+		*calls = nil
+		if _, err := r.Create(t.Context(), conn, parse(t, r, text)); err != nil {
+			t.Fatal(err)
+		}
+		if got := (*calls)[0].Body["client_secret"]; got != "s3cret" {
+			t.Errorf("create body client_secret = %v, want s3cret", got)
+		}
+
+		*calls = nil
+		if _, err := r.Replace(t.Context(), conn, "c-1", parse(t, r, text)); err != nil {
+			t.Fatal(err)
+		}
+		if got := (*calls)[0].Body["client_secret"]; got != "s3cret" {
+			t.Errorf("replace body client_secret = %v, want s3cret", got)
+		}
+	}
+}
+
+// Without a secret, or with the mask copied from output, no client_secret is
+// sent, so the server keeps the stored one on replace.
+func TestClientSecretOmittedOrMasked(t *testing.T) {
+	r := Resource()
+	conn, calls := mock(t, func(call) (int, http.Header, string) { return http.StatusOK, nil, clientJSON })
+
+	for _, text := range []string{"client_name: alpha\n", "client_name: alpha\nclient_secret: \"********\"\n"} {
+		*calls = nil
+		if _, err := r.Replace(t.Context(), conn, "c-1", parse(t, r, text)); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := (*calls)[0].Body["client_secret"]; ok {
+			t.Errorf("%q: client_secret must not be sent: %v", text, (*calls)[0].Body)
+		}
+	}
+}
+
+// When create has no ID to read back, it returns the input; the secret in it
+// must be masked.
+func TestClientSecretMaskedInOutput(t *testing.T) {
+	r := Resource()
+	conn, _ := mock(t, func(call) (int, http.Header, string) { return http.StatusCreated, nil, "" })
+
+	obj, err := r.Create(t.Context(), conn, parse(t, r, "client_name: alpha\nclient_secret: s3cret\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := obj.Value.(*oauth2.Client)
+	if got.ClientSecret == nil || *got.ClientSecret != resource.Mask {
+		t.Errorf("client_secret in output = %v, want the mask", got.ClientSecret)
+	}
+}
+
 func TestReplace(t *testing.T) {
 	r := Resource()
 	conn, calls := mock(t, func(c call) (int, http.Header, string) {

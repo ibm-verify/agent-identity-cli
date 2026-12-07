@@ -3136,6 +3136,12 @@ components:
       allOf:
       - $ref: '#/components/schemas/ClientSummary'
       - $ref: '#/components/schemas/ClientPayload'
+      - type: object
+        properties:
+          client_secret:
+            type: string
+            description: Client secret. Write-only.
+            writeOnly: true
     ClientWriteRequest:
       description: 'Request body for POST (create) and PUT (replace). client_id is
         optional on create (auto-generated if omitted). client_secret is write-only

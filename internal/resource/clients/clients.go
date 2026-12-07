@@ -17,6 +17,9 @@ grant_types:
 # How the client authenticates at the token endpoint: client_secret_basic,
 # client_secret_post, private_key_jwt, tls_client_auth or default.
 token_endpoint_auth_method: client_secret_basic
+# Secret for client_secret_basic or client_secret_post. Write-only: it is never
+# returned, and leaving it out on replace keeps the stored secret.
+# client_secret: change-me
 # Scopes the client may request, as a space-delimited string.
 scope: openid profile
 # Free-form labels for grouping and filtering.
@@ -55,11 +58,21 @@ func Resource() *resource.Resource {
 		NameOf: func(c *oauth2.Client) string { return resource.Str(c.ClientName) },
 
 		// The server assigns these, so input that carries them (the output of
-		// get) is accepted and they are dropped. Client has no client_secret
-		// property, so there is nothing to mask.
+		// get) is accepted and they are dropped. client_secret is write-only:
+		// The server assigns these, so input that carries them (the output of
+		// get) is accepted and they are dropped. A masked secret is dropped too.
 		Strip: func(c *oauth2.Client) {
 			c.ClientIdIssuedAt, c.ClientSecretExpiresAt = nil, nil
 			c.DefinitionName, c.CreatedAt = nil, nil
+			if c.ClientSecret != nil && *c.ClientSecret == resource.Mask {
+				c.ClientSecret = nil
+			}
+		},
+		Mask: func(c *oauth2.Client) {
+			if c.ClientSecret != nil {
+				mask := resource.Mask
+				c.ClientSecret = &mask
+			}
 		},
 
 		Get:     get,
