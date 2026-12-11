@@ -2,18 +2,36 @@
 
 Review the following guidelines for submitting questions, issues, or changes to this repository. One of the most impactful changes would be examples and documentation.
 
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security vulnerability, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
+
+## Development Setup
+
+Requirement: Go 1.26.3 or newer
+
+```bash
+git clone https://github.com/<your-account>/agent-identity-cli.git
+cd agent-identity-cli
+make build        # writes bin/ibm-agentid
+make check        # gofmt, go vet and go test -race
+```
+
+Working rules, the layout and how to add a command or resource are in [`docs/development.md`](docs/development.md). Run `make generate` after you change [`api/openapi.yaml`](api/openapi.yaml), and commit the regenerated clients with an `autogen` prefix.
+
 ## Coding Style
 
 In general, coding guidelines are specific to the language used.
 
 ### Golang
 
-Please run `golangci-lint run` and fix any issues found.
+Code must be formatted with `gofmt`. Please run `make check` and `golangci-lint run ./...` and fix any issues found. Both must pass before you submit a pull request.
+
+User-facing text (help, errors, prompts) goes through `internal/i18n`; see [`docs/development.md`](docs/development.md#i18n). Never log or print tokens, client secrets, assertions or keys.
 
 ## Issues and Questions
 
-If you encounter an issue, have a question or want to suggest an enhancement, you are welcome to submit a [request](/issues).
+If you encounter an issue, have a question or want to suggest an enhancement, you are welcome to submit a [request](https://github.com/ibm-verify/agent-identity-cli/issues). Use the bug report or feature request template.
 Before that, please search for similar issues. It's possible somebody has encountered this issue already.
+For a significant change, open an issue to discuss it before you submit a pull request.
 
 ## Pull Requests
 
@@ -23,7 +41,7 @@ If you want to contribute to the repository, here's a quick guide:
 2. Develop and test your code changes:
     * Follow the coding style as documented above.
     * Please add one or more tests to validate your changes.
-3. Make sure everything builds/tests cleanly.
+3. Make sure everything builds/tests cleanly: `make check` and `golangci-lint run ./...`.
 4. Commit your changes. Add a descriptive prefix to commits. The list allowed is as below:
    - `feat` for features
    - `fix` for bug fixes

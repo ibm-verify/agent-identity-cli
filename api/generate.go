@@ -1,3 +1,7 @@
+// Copyright IBM Corp. All Rights Reserved.
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Package api holds the OpenAPI specifications and code generation settings
 // for each resource. Run `make generate` to regenerate the clients.
 package api

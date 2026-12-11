@@ -47,7 +47,10 @@ We agree to restrict the following behaviors in our community. Instances, threat
 
 Tensions can occur between community members even when they are trying their best to collaborate. Not every conflict represents a code of conduct violation, and this Code of Conduct reinforces encouraged behaviors and norms that can help avoid conflicts and minimize harm.
 
-When an incident does occur, it is important to report it promptly. To report a possible violation, **[NOTE: describe your means of reporting here.]**
+When an incident does occur, it is important to report it promptly. To report a possible violation of this Code of Conduct in the IBM Agent Identity CLI community, use either of these channels:
+
+- Open a case through [IBM Support](https://ibm.com/support) for the IBM Verify product. Name this repository (`ibm-verify/agent-identity-cli`) and describe the incident. Mark the case as a Code of Conduct report.
+- Contact a maintainer listed in [`CODEOWNERS`](CODEOWNERS) privately through GitHub. Do not report an incident in a public issue or pull request.
 
 Community Moderators take reports of violations seriously and will make every effort to respond in a timely manner. They will investigate all reports of code of conduct violations, reviewing messages, logs, and recordings, or interviewing witnesses and other participants. Community Moderators will keep investigation and enforcement actions as transparent as possible while prioritizing safety and confidentiality. In order to honor these values, enforcement actions are carried out in private with the involved parties, but communicating to the whole community may be part of a mutually agreed upon resolution.
 
