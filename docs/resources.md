@@ -13,8 +13,8 @@ Each resource has a plural name, such as `agents`, and a singular alias, such as
 | `server-connections` | get, create, replace, delete, test | `Platform` |
 | `oauth-providers` | get, replace | `OAuth2` |
 | `keystores` | get, create, replace, delete | `Platform` |
-| `auth-detail-types` | get, create, replace, delete | `OAuth2` |
-| `custom-token-types` | get, create, replace, delete | `OAuth2` |
+| `rar-types` | get, create, replace, delete | `OAuth2` |
+| `token-types` | get, create, replace, delete | `OAuth2` |
 | `rules` | get, create, replace, delete | `Platform` |
 | `registry-config` | get, create, replace, delete | `Platform` |
 

@@ -96,8 +96,8 @@ Run `ibm-agentid <command> --help` for the flags and examples of a command.
 | `server-connections` (`sc`) | get, create, replace, delete, test |
 | `oauth-providers` | get, replace |
 | `keystores` | get, create, replace, delete |
-| `auth-detail-types` | get, create, replace, delete |
-| `custom-token-types` | get, create, replace, delete |
+| `rar-types` | get, create, replace, delete |
+| `token-types` | get, create, replace, delete |
 | `rules` | get, create, replace, delete |
 
 The properties of each resource are defined by the API: find the resource's operations by their tag (`Registry`, `OAuth2` or `Platform`) in [`api/openapi.yaml`](api/openapi.yaml). Run `ibm-agentid create <resource> --template` for a commented skeleton. More in [`docs/resources.md`](docs/resources.md).

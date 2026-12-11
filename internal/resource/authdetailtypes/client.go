@@ -25,7 +25,7 @@ func authorize(c resource.Conn) (*oauth2.ClientWithResponses, error) {
 
 // parseError translates a failed response to a CLI resource error.
 func parseError(statusCode int, body []byte, apiErr *oauth2.Error, target string) error {
-	return resource.ParseError(statusCode, body, (*resource.APIError)(apiErr), "auth-detail-type", target)
+	return resource.ParseError(statusCode, body, (*resource.APIError)(apiErr), "rar-type", target)
 }
 
 // get retrieves an authorization detail type by its ID (or literal type URI).

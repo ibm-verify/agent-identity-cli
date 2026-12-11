@@ -83,15 +83,15 @@ func issuersCell(t *oauth2.CustomTokenType) string {
 	return strings.Join(keys, ",")
 }
 
-// Resource returns the definition of custom-token-types, which is all that
+// Resource returns the definition of token-types, which is all that
 // cmd.NewRoot needs. The API has no PATCH, so the patch verb is not offered.
 // The ID is the server-derived base64url of the name; the name is the
 // identifier users know.
 func Resource() *resource.Resource {
 	d := &resource.Def[oauth2.CustomTokenType, oauth2.CustomTokenTypeWriteRequest]{
-		Name:     "custom-token-types",
-		Singular: "custom-token-type",
-		Aliases:  []string{"custom-token-type", "custom_token_types", "custom_token_type"},
+		Name:     "token-types",
+		Singular: "token-type",
+		Aliases:  []string{"token-type", "token_types", "token_type", "custom-token-types", "custom-token-type", "custom_token_types", "custom_token_type"},
 		Template: template,
 		Columns: []resource.Column[oauth2.CustomTokenType]{
 			{Header: "TYPE", Value: func(t *oauth2.CustomTokenType) string {

@@ -100,12 +100,12 @@ func TestTemplateDecodesInBothFormats(t *testing.T) {
 func TestResourceOffersConfiguredVerbs(t *testing.T) {
 	r := Resource()
 	if r.Get == nil || r.List == nil || r.Find == nil || r.Create == nil || r.Replace == nil || r.Delete == nil {
-		t.Errorf("custom-token-types missing expected verbs: %+v", r)
+		t.Errorf("token-types missing expected verbs: %+v", r)
 	}
 	if r.Patch != nil {
-		t.Error("custom-token-types must not offer patch since the API has no PATCH endpoint")
+		t.Error("token-types must not offer patch since the API has no PATCH endpoint")
 	}
-	if r.Name != "custom-token-types" || r.Singular != "custom-token-type" || !reflect.DeepEqual(r.Aliases, []string{"custom-token-type", "custom_token_types", "custom_token_type"}) {
+	if r.Name != "token-types" || r.Singular != "token-type" || !reflect.DeepEqual(r.Aliases, []string{"token-type", "token_types", "token_type", "custom-token-types", "custom-token-type", "custom_token_types", "custom_token_type"}) {
 		t.Errorf("names: %q %q %v", r.Name, r.Singular, r.Aliases)
 	}
 	if !r.ListFlags.Limit || !r.ListFlags.Page || !r.ListFlags.Search || r.ListFlags.Sort {

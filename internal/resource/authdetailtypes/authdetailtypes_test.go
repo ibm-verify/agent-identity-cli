@@ -111,12 +111,12 @@ func TestTemplateDecodesInBothFormats(t *testing.T) {
 func TestResourceOffersConfiguredVerbs(t *testing.T) {
 	r := Resource()
 	if r.Get == nil || r.List == nil || r.Find == nil || r.Create == nil || r.Replace == nil || r.Delete == nil {
-		t.Errorf("auth-detail-types missing expected verbs: %+v", r)
+		t.Errorf("rar-types missing expected verbs: %+v", r)
 	}
 	if r.Patch != nil {
-		t.Error("auth-detail-types must not offer patch since the API has no PATCH endpoint")
+		t.Error("rar-types must not offer patch since the API has no PATCH endpoint")
 	}
-	if r.Name != "auth-detail-types" || r.Singular != "auth-detail-type" || !reflect.DeepEqual(r.Aliases, []string{"auth-detail-type", "auth_detail_types", "auth_detail_type"}) {
+	if r.Name != "rar-types" || r.Singular != "rar-type" || !reflect.DeepEqual(r.Aliases, []string{"rar-type", "rar_types", "rar_type", "auth-detail-types", "auth-detail-type", "auth_detail_types", "auth_detail_type"}) {
 		t.Errorf("names: %q %q %v", r.Name, r.Singular, r.Aliases)
 	}
 	if !r.ListFlags.Limit || !r.ListFlags.Page || !r.ListFlags.Search || r.ListFlags.Sort {

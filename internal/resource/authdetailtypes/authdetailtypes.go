@@ -41,14 +41,14 @@ inlineMode: false
 useCustomMapping: false
 `
 
-// Resource returns the definition of auth-detail-types, which is all that
+// Resource returns the definition of rar-types, which is all that
 // cmd.NewRoot needs. The API has no PATCH, so the patch verb is not offered.
 // The ID is the server-generated base64url of the type; the name is the type.
 func Resource() *resource.Resource {
 	d := &resource.Def[oauth2.AuthDetailType, oauth2.AuthDetailTypeWriteRequest]{
-		Name:     "auth-detail-types",
-		Singular: "auth-detail-type",
-		Aliases:  []string{"auth-detail-type", "auth_detail_types", "auth_detail_type"},
+		Name:     "rar-types",
+		Singular: "rar-type",
+		Aliases:  []string{"rar-type", "rar_types", "rar_type", "auth-detail-types", "auth-detail-type", "auth_detail_types", "auth_detail_type"},
 		Template: template,
 		Columns: []resource.Column[oauth2.AuthDetailType]{
 			{Header: "DESCRIPTION", Value: func(a *oauth2.AuthDetailType) string { return resource.Str(a.Description) }},
