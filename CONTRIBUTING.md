@@ -6,7 +6,7 @@ By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development Setup
 
-You need Go 1.26.3 or newer (see [`go.mod`](go.mod)).
+Requirement: Go 1.26.3 or newer
 
 ```bash
 git clone https://github.com/<your-account>/agent-identity-cli.git
